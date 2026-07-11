@@ -1,0 +1,614 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DISABLED
+}
+
+enum OrganizationRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+enum OrganizationPlan {
+  STARTER
+  PRO
+  AGENCY
+  ENTERPRISE
+}
+
+enum WebsitePlatform {
+  WORDPRESS
+  SHOPIFY
+  WEBFLOW
+  NEXTJS
+  LARAVEL
+  CUSTOM
+}
+
+enum WebsiteStatus {
+  PENDING
+  CONNECTED
+  DISCONNECTED
+  ERROR
+  ARCHIVED
+}
+
+enum ProjectStatus {
+  DRAFT
+  PLANNING
+  GENERATING
+  READY
+  PUBLISHING
+  PUBLISHED
+  FAILED
+  ARCHIVED
+}
+
+enum PageType {
+  PAGE
+  POST
+  LANDING_PAGE
+  TEMPLATE
+  ARCHIVE
+  CUSTOM
+}
+
+enum ContentStatus {
+  DRAFT
+  GENERATED
+  REVIEWED
+  APPROVED
+  PUBLISHED
+  ARCHIVED
+}
+
+enum AIJobStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+  RETRYING
+}
+
+enum AIJobType {
+  SITEMAP_GENERATION
+  CONTENT_GENERATION
+  SEO_GENERATION
+  ELEMENTOR_LAYOUT_GENERATION
+  IMAGE_GENERATION
+  IMAGE_OPTIMIZATION
+  WEBSITE_PUBLISH
+  WEBSITE_AUDIT
+  MAINTENANCE_SCAN
+  SECURITY_SCAN
+  BACKUP_CREATE
+  BACKUP_RESTORE
+  ANALYTICS_SUMMARY
+  CUSTOM
+}
+
+enum SecuritySeverity {
+  INFO
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum BackupType {
+  FULL
+  DATABASE
+  FILES
+  INCREMENTAL
+}
+
+enum BackupStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+  DELETED
+}
+
+enum StorageProvider {
+  LOCAL
+  AWS_S3
+  GOOGLE_DRIVE
+  DROPBOX
+  CLOUDFLARE_R2
+  OTHER
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+  UNPAID
+  PAUSED
+  INCOMPLETE
+  EXPIRED
+}
+
+enum TokenType {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
+model User {
+  id                String      @id @default(uuid()) @db.Uuid
+  firstName         String?     @map("first_name") @db.VarChar(100)
+  lastName          String?     @map("last_name") @db.VarChar(100)
+  email             String      @unique @db.VarChar(255)
+  passwordHash      String      @map("password_hash")
+  role              UserRole    @default(USER)
+  emailVerified     Boolean     @default(false) @map("email_verified")
+  emailVerifiedAt   DateTime?   @map("email_verified_at")
+  passwordChangedAt DateTime?   @map("password_changed_at")
+  lastLoginAt       DateTime?   @map("last_login_at")
+  status            UserStatus  @default(ACTIVE)
+  createdAt         DateTime    @default(now()) @map("created_at")
+  updatedAt         DateTime    @updatedAt @map("updated_at")
+
+  ownedOrganizations Organization[]       @relation("OrganizationOwner")
+  memberships        OrganizationMember[]
+  refreshSessions    RefreshSession[]
+  authTokens         AuthToken[]
+  activityLogs       ActivityLog[]
+
+  @@map("users")
+}
+
+model Organization {
+  id        String           @id @default(uuid()) @db.Uuid
+  name      String           @db.VarChar(255)
+  ownerId   String           @map("owner_id") @db.Uuid
+  plan      OrganizationPlan @default(STARTER)
+  createdAt DateTime         @default(now()) @map("created_at")
+  updatedAt DateTime         @updatedAt @map("updated_at")
+
+  owner         User                 @relation("OrganizationOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  members       OrganizationMember[]
+  websites      Website[]
+  subscriptions Subscription[]
+  activityLogs  ActivityLog[]
+
+  @@index([ownerId])
+  @@map("organizations")
+}
+
+model OrganizationMember {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  userId         String           @map("user_id") @db.Uuid
+  role           OrganizationRole @default(MEMBER)
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+  @@map("organization_members")
+}
+
+model RefreshSession {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  tokenHash  String    @unique @map("token_hash")
+  familyId   String    @map("family_id") @db.Uuid
+  expiresAt  DateTime  @map("expires_at")
+  revokedAt  DateTime? @map("revoked_at")
+  replacedBy String?   @map("replaced_by") @db.Uuid
+  ipAddress  String?   @map("ip_address") @db.VarChar(64)
+  userAgent  String?   @map("user_agent")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  lastUsedAt DateTime? @map("last_used_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@index([expiresAt])
+  @@map("refresh_sessions")
+}
+
+model AuthToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  type      TokenType
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+  @@index([expiresAt])
+  @@map("auth_tokens")
+}
+
+model Website {
+  id               String          @id @default(uuid()) @db.Uuid
+  organizationId   String          @map("organization_id") @db.Uuid
+  siteName         String?         @map("site_name") @db.VarChar(255)
+  siteUrl          String          @map("site_url")
+  platform         WebsitePlatform @default(WORDPRESS)
+  wordpressVersion String?         @map("wordpress_version") @db.VarChar(50)
+  phpVersion       String?         @map("php_version") @db.VarChar(50)
+  pluginVersion    String?         @map("plugin_version") @db.VarChar(50)
+  apiKeyHash       String?         @unique @map("api_key_hash")
+  connectionToken  String?         @unique @map("connection_token")
+  lastSeen         DateTime?       @map("last_seen")
+  status           WebsiteStatus   @default(PENDING)
+  createdAt        DateTime        @default(now()) @map("created_at")
+  updatedAt        DateTime        @updatedAt @map("updated_at")
+
+  organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  settings           WebsiteSettings?
+  projects           Project[]
+  generatedContent   GeneratedContent[]
+  mediaAssets        MediaAsset[]
+  elementorTemplates ElementorTemplate[]
+  aiJobs             AIJob[]
+  seoAudits          SEOAudit[]
+  performanceReports PerformanceReport[]
+  securityScans      SecurityScan[]
+  backups            Backup[]
+  uptimeChecks       UptimeCheck[]
+  plugins            WebsitePlugin[]
+  activityLogs       ActivityLog[]
+
+  @@unique([organizationId, siteUrl])
+  @@index([organizationId])
+  @@index([status])
+  @@map("websites")
+}
+
+model WebsiteSettings {
+  id                     String   @id @default(uuid()) @db.Uuid
+  websiteId              String   @unique @map("website_id") @db.Uuid
+  autoUpdatePlugins      Boolean  @default(false) @map("auto_update_plugins")
+  autoUpdateThemes       Boolean  @default(false) @map("auto_update_themes")
+  autoBackup             Boolean  @default(true) @map("auto_backup")
+  autoOptimizeImages     Boolean  @default(true) @map("auto_optimize_images")
+  autoFixBrokenLinks     Boolean  @default(false) @map("auto_fix_broken_links")
+  autoGenerateContent    Boolean  @default(false) @map("auto_generate_content")
+  maintenanceModeEnabled Boolean  @default(false) @map("maintenance_mode_enabled")
+  settings               Json?
+  createdAt              DateTime @default(now()) @map("created_at")
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+
+  @@map("website_settings")
+}
+
+model Project {
+  id                  String        @id @default(uuid()) @db.Uuid
+  websiteId           String        @map("website_id") @db.Uuid
+  name                String        @db.VarChar(255)
+  businessName        String?       @map("business_name") @db.VarChar(255)
+  industry            String?       @db.VarChar(255)
+  location            String?       @db.VarChar(255)
+  businessDescription String?       @map("business_description")
+  stylePreference     String?       @map("style_preference") @db.VarChar(255)
+  status              ProjectStatus @default(DRAFT)
+  createdAt           DateTime      @default(now()) @map("created_at")
+  updatedAt           DateTime      @updatedAt @map("updated_at")
+
+  website      Website       @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  sitemapPages SitemapPage[]
+  aiJobs       AIJob[]
+
+  @@index([websiteId])
+  @@index([status])
+  @@map("projects")
+}
+
+model SitemapPage {
+  id        String   @id @default(uuid()) @db.Uuid
+  projectId String   @map("project_id") @db.Uuid
+  parentId  String?  @map("parent_id") @db.Uuid
+  pageName  String   @map("page_name") @db.VarChar(255)
+  slug      String   @db.VarChar(255)
+  pageOrder Int      @default(0) @map("page_order")
+  pageType  PageType @default(PAGE) @map("page_type")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  project           Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  parent            SitemapPage?        @relation("PageHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children          SitemapPage[]       @relation("PageHierarchy")
+  generatedContents GeneratedContent[]
+  templates         ElementorTemplate[]
+
+  @@unique([projectId, slug])
+  @@index([projectId, pageOrder])
+  @@index([parentId])
+  @@map("sitemap_pages")
+}
+
+model GeneratedContent {
+  id              String        @id @default(uuid()) @db.Uuid
+  websiteId       String        @map("website_id") @db.Uuid
+  pageId          String?       @map("page_id") @db.Uuid
+  title           String
+  content         String
+  excerpt         String?
+  metaTitle       String?       @map("meta_title")
+  metaDescription String?       @map("meta_description")
+  schemaMarkup    Json?         @map("schema_markup")
+  aiModel         String?       @map("ai_model") @db.VarChar(100)
+  promptVersion   String?       @map("prompt_version") @db.VarChar(50)
+  status          ContentStatus @default(GENERATED)
+  version         Int           @default(1)
+  publishedUrl    String?       @map("published_url")
+  publishedAt     DateTime?     @map("published_at")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  website Website      @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  page    SitemapPage? @relation(fields: [pageId], references: [id], onDelete: SetNull)
+
+  @@index([websiteId])
+  @@index([pageId])
+  @@index([status])
+  @@map("generated_content")
+}
+
+model MediaAsset {
+  id           String   @id @default(uuid()) @db.Uuid
+  websiteId    String   @map("website_id") @db.Uuid
+  filename     String
+  mimeType     String?  @map("mime_type") @db.VarChar(150)
+  assetType    String?  @map("asset_type") @db.VarChar(50)
+  source       String?  @db.VarChar(50)
+  originalUrl  String?  @map("original_url")
+  optimizedUrl String?  @map("optimized_url")
+  altText      String?  @map("alt_text")
+  width        Int?
+  height       Int?
+  fileSize     BigInt?  @map("file_size")
+  metadata     Json?
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+
+  @@index([websiteId])
+  @@map("media_assets")
+}
+
+model ElementorTemplate {
+  id            String   @id @default(uuid()) @db.Uuid
+  websiteId     String   @map("website_id") @db.Uuid
+  pageId        String?  @map("page_id") @db.Uuid
+  templateName  String   @map("template_name") @db.VarChar(255)
+  elementorJson Json     @map("elementor_json")
+  version       Int      @default(1)
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  website Website      @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  page    SitemapPage? @relation(fields: [pageId], references: [id], onDelete: SetNull)
+
+  @@index([websiteId])
+  @@index([pageId])
+  @@map("elementor_templates")
+}
+
+model AIJob {
+  id           String      @id @default(uuid()) @db.Uuid
+  websiteId    String?     @map("website_id") @db.Uuid
+  projectId    String?     @map("project_id") @db.Uuid
+  jobType      AIJobType   @map("job_type")
+  status       AIJobStatus @default(QUEUED)
+  priority     Int         @default(5)
+  payload      Json?
+  result       Json?
+  errorMessage String?     @map("error_message")
+  attempts     Int         @default(0)
+  maxAttempts  Int         @default(3) @map("max_attempts")
+  startedAt    DateTime?   @map("started_at")
+  completedAt  DateTime?   @map("completed_at")
+  createdAt    DateTime    @default(now()) @map("created_at")
+  updatedAt    DateTime    @updatedAt @map("updated_at")
+
+  website Website? @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  project Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([status, priority, createdAt])
+  @@index([jobType])
+  @@index([websiteId])
+  @@index([projectId])
+  @@map("ai_jobs")
+}
+
+model SEOAudit {
+  id              String   @id @default(uuid()) @db.Uuid
+  websiteId       String   @map("website_id") @db.Uuid
+  seoScore        Int?     @map("seo_score")
+  issues          Json?
+  recommendations Json?
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+
+  @@index([websiteId, createdAt])
+  @@map("seo_audits")
+}
+
+model PerformanceReport {
+  id               String   @id @default(uuid()) @db.Uuid
+  websiteId        String   @map("website_id") @db.Uuid
+  performanceScore Int?     @map("performance_score")
+  lcp              Decimal? @db.Decimal(10, 3)
+  cls              Decimal? @db.Decimal(10, 4)
+  inp              Decimal? @db.Decimal(10, 3)
+  pageSizeMb       Decimal? @map("page_size_mb") @db.Decimal(12, 3)
+  report           Json?
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+
+  @@index([websiteId, createdAt])
+  @@map("performance_reports")
+}
+
+model SecurityScan {
+  id        String           @id @default(uuid()) @db.Uuid
+  websiteId String           @map("website_id") @db.Uuid
+  scanType  String           @map("scan_type") @db.VarChar(100)
+  severity  SecuritySeverity @default(INFO)
+  findings  Json?
+  fixed     Boolean          @default(false)
+  fixedAt   DateTime?        @map("fixed_at")
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+
+  @@index([websiteId, createdAt])
+  @@index([severity])
+  @@map("security_scans")
+}
+
+model Backup {
+  id              String          @id @default(uuid()) @db.Uuid
+  websiteId       String          @map("website_id") @db.Uuid
+  backupType      BackupType      @map("backup_type")
+  storageProvider StorageProvider @map("storage_provider")
+  fileUrl         String?         @map("file_url")
+  fileSize        BigInt?         @map("file_size")
+  checksum        String?
+  status          BackupStatus    @default(QUEUED)
+  errorMessage    String?         @map("error_message")
+  expiresAt       DateTime?       @map("expires_at")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  completedAt     DateTime?       @map("completed_at")
+
+  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+
+  @@index([websiteId, createdAt])
+  @@index([status])
+  @@map("backups")
+}
+
+model UptimeCheck {
+  id             String   @id @default(uuid()) @db.Uuid
+  websiteId      String   @map("website_id") @db.Uuid
+  responseTimeMs Int?     @map("response_time_ms")
+  httpStatus     Int?     @map("http_status")
+  isOnline       Boolean  @map("is_online")
+  errorMessage   String?  @map("error_message")
+  checkedAt      DateTime @default(now()) @map("checked_at")
+
+  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+
+  @@index([websiteId, checkedAt])
+  @@index([isOnline])
+  @@map("uptime_checks")
+}
+
+model WebsitePlugin {
+  id                 String   @id @default(uuid()) @db.Uuid
+  websiteId          String   @map("website_id") @db.Uuid
+  pluginName         String   @map("plugin_name") @db.VarChar(255)
+  pluginSlug         String   @map("plugin_slug") @db.VarChar(255)
+  currentVersion     String?  @map("current_version") @db.VarChar(50)
+  latestVersion      String?  @map("latest_version") @db.VarChar(50)
+  isActive           Boolean  @default(false) @map("is_active")
+  autoUpdateEnabled  Boolean  @default(false) @map("auto_update_enabled")
+  vulnerabilityScore Int?     @map("vulnerability_score")
+  metadata           Json?
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+
+  @@unique([websiteId, pluginSlug])
+  @@index([websiteId])
+  @@map("website_plugins")
+}
+
+model Plan {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String   @unique @db.VarChar(100)
+  slug         String   @unique @db.VarChar(100)
+  monthlyPrice Decimal  @map("monthly_price") @db.Decimal(10, 2)
+  yearlyPrice  Decimal  @map("yearly_price") @db.Decimal(10, 2)
+  maxSites     Int      @map("max_sites")
+  maxAiJobs    Int      @map("max_ai_jobs")
+  features     Json?
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  subscriptions Subscription[]
+
+  @@map("plans")
+}
+
+model Subscription {
+  id                   String             @id @default(uuid()) @db.Uuid
+  organizationId       String             @map("organization_id") @db.Uuid
+  planId               String             @map("plan_id") @db.Uuid
+  stripeCustomerId     String?            @map("stripe_customer_id")
+  stripeSubscriptionId String?            @unique @map("stripe_subscription_id")
+  status               SubscriptionStatus
+  currentPeriodStart   DateTime?          @map("current_period_start")
+  currentPeriodEnd     DateTime?          @map("current_period_end")
+  cancelAtPeriodEnd    Boolean            @default(false) @map("cancel_at_period_end")
+  createdAt            DateTime           @default(now()) @map("created_at")
+  updatedAt            DateTime           @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  plan         Plan         @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId])
+  @@index([planId])
+  @@index([status])
+  @@map("subscriptions")
+}
+
+model ActivityLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String?  @map("organization_id") @db.Uuid
+  websiteId      String?  @map("website_id") @db.Uuid
+  userId         String?  @map("user_id") @db.Uuid
+  action         String   @db.VarChar(255)
+  metadata       Json?
+  ipAddress      String?  @map("ip_address") @db.VarChar(64)
+  userAgent      String?  @map("user_agent")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  website      Website?      @relation(fields: [websiteId], references: [id], onDelete: SetNull)
+  user         User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([websiteId, createdAt])
+  @@index([userId, createdAt])
+  @@index([action])
+  @@map("activity_logs")
+}
